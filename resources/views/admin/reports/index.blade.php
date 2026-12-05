@@ -7,7 +7,7 @@
     <div class="flex justify-end mb-5">
         <a href="{{ route('admin.reports.export') }}"
            class="inline-flex justify-center rounded-xl bg-accent-600 text-white font-bold px-4 py-2.5 text-sm">
-            Export CSV
+            Export XLSX
         </a>
     </div>
 

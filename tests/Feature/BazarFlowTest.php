@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
+use ZipArchive;
 
 class BazarFlowTest extends TestCase
 {
@@ -390,11 +391,18 @@ class BazarFlowTest extends TestCase
             ->assertSee($proofUrlAttribute, false)
             ->assertDontSee($missingProofUrlAttribute, false);
 
-        $csv = $this->actingAs($admin)->get(route('admin.reports.export'))->streamedContent();
+        $export = $this->actingAs($admin)->get(route('admin.reports.export'));
+        $export->assertOk();
+        $export->assertHeader(
+            'content-type',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
 
-        $this->assertStringContainsString('Bukti Pembayaran', $csv);
-        $this->assertStringContainsString(route('admin.orders.proof', $withProof), $csv);
-        $this->assertStringNotContainsString(route('admin.orders.proof', $withoutProof), $csv);
+        $sheet = $this->xlsxSheetContents($export->streamedContent());
+
+        $this->assertStringContainsString('Bukti Pembayaran', $sheet);
+        $this->assertStringContainsString(route('admin.orders.proof', $withProof), $sheet);
+        $this->assertStringNotContainsString(route('admin.orders.proof', $withoutProof), $sheet);
     }
 
     public function test_coordinator_report_hides_the_proof_of_orders_from_other_institutions(): void
@@ -620,9 +628,15 @@ class BazarFlowTest extends TestCase
             ->assertSee('Total Infak & Sedekah', false)
             ->assertSee('Rp 10.000');
 
-        $this->actingAs($admin)
-            ->get('/admin/reports/export')
-            ->assertOk();
+        $export = $this->actingAs($admin)->get('/admin/reports/export');
+
+        $export->assertOk();
+        $export->assertHeader(
+            'content-type',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        $export->assertDownload();
+        $this->assertStringEndsWith('.xlsx', $export->headers->get('content-disposition'));
     }
 
     public function test_incoming_order_badge_disappears_when_the_order_is_processed(): void
@@ -682,5 +696,22 @@ class BazarFlowTest extends TestCase
 
         $this->assertSame('Bazar Amal Yayasan', Setting::siteName());
         $this->assertSame('6281111111111', Setting::bendaharaWhatsApp());
+    }
+
+    private function xlsxSheetContents(string $binary): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'xlsx');
+        $this->assertNotFalse($path);
+        file_put_contents($path, $binary);
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path) === true);
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        @unlink($path);
+
+        $this->assertNotFalse($sheet);
+
+        return $sheet;
     }
 }
